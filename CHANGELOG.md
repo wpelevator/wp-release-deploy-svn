@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.7.13 (2026-12-06)
+
+- Smaller action: the bundle leaves out wp-release's translation tools, which no action uses, and `dist/index.js` drops from about 4.2 MB to 1.3 MB. ([`fc2a24f`](https://github.com/wpelevator/basement/commit/fc2a24fc9c4816f0e383a2995d345c3ed93ca7fc))
+- Bundle wp-release 0.23.0.
+
 ## 0.7.12 (2026-11-22)
 
 - Bundle wp-release 0.22.0.
