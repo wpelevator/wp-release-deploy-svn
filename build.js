@@ -6,6 +6,9 @@ await build( {
 	// Bundle the package export selected by this action's declared dependency.
 	outfile: 'dist/index.js',
 	bundle: true,
+	// wp-release imports its optional translations peer dependency only for
+	// the i18n commands, which the action doesn't run, so leave it out.
+	external: [ '@wpelevator/wp-gettext', '@wpelevator/wp-gettext/*' ],
 	platform: 'node',
 	target: 'node24',
 	format: 'esm',

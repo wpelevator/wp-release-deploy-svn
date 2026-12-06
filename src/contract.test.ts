@@ -8,7 +8,7 @@ import {
 	commands,
 	getDeployInputFromArgs,
 	resolveDeployOptions,
-} from '@wpelevator/wp-release';
+} from '@wpelevator/wp-release/internal';
 import { getDeployInput, getDeployArgs } from './inputs.ts';
 import { withEnv } from './test-env.ts';
 
