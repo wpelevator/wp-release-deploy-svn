@@ -93111,6 +93111,7 @@ var SIGNING_ERROR_CODES = [
   "ERR_KEY_EXPORT",
   "ERR_INVALID_SIGNING_KEY",
   "ERR_INVALID_PUBLIC_KEY",
+  "ERR_UNSUPPORTED_SIGNATURE",
   "ERR_MISSING_SIGNING_KEY",
   "ERR_SIGNATURE_EXISTS",
   "ERR_NOT_A_FILE"
@@ -93133,6 +93134,7 @@ import { createHash as createHash3, sign, verify } from "node:crypto";
 var MINISIGN_EXTENSION = ".minisig";
 var KEY_ALGORITHM = "Ed";
 var HASHED_ALGORITHM = "ED";
+var SLH_DSA_ALGORITHM = "SL";
 var KEY_ID_BYTES = 8;
 var SIGNATURE_BYTES = 64;
 var UNTRUSTED_PREFIX = "untrusted comment: ";
@@ -93154,8 +93156,11 @@ function getMinisignPublicKey(key) {
 function parseMinisignPublicKey(encoded) {
   const line = encoded.trim().split("\n").map((text) => text.trim()).filter((text) => text && !text.startsWith(UNTRUSTED_PREFIX));
   const bytes = Buffer.from(line.join(""), "base64");
-  const isMinisign = 1 === line.length && 2 + KEY_ID_BYTES + PUBLIC_KEY_BYTES === bytes.length && KEY_ALGORITHM === bytes.subarray(0, 2).toString();
-  return isMinisign ? bytes.subarray(2 + KEY_ID_BYTES) : null;
+  const algorithm = 1 === line.length && 2 + KEY_ID_BYTES + PUBLIC_KEY_BYTES === bytes.length ? bytes.subarray(0, 2).toString() : null;
+  if (SLH_DSA_ALGORITHM === algorithm) {
+    throw new SigningError("ERR_INVALID_PUBLIC_KEY", "This is an SLH-DSA public key of minisign 2, and only Ed25519 minisign keys are supported. Create one with `minisign -G -E`.");
+  }
+  return KEY_ALGORITHM === algorithm ? bytes.subarray(2 + KEY_ID_BYTES) : null;
 }
 function signMinisignBytes(data, name, privateKey) {
   const keyId = getKeyId(getRawPublicKey(privateKey));
@@ -93179,6 +93184,9 @@ function verifyMinisignBytes(data, signature2, publicKey) {
   const bytes = Buffer.from(encoded, "base64");
   const algorithm = bytes.subarray(0, 2).toString();
   const signed = bytes.subarray(2 + KEY_ID_BYTES);
+  if (SLH_DSA_ALGORITHM === algorithm) {
+    throw new SigningError("ERR_UNSUPPORTED_SIGNATURE", "This is an SLH-DSA signature of minisign 2, and only Ed25519 minisign signatures are supported.");
+  }
   const isValidShape = 2 + KEY_ID_BYTES + SIGNATURE_BYTES === bytes.length && [HASHED_ALGORITHM, KEY_ALGORITHM].includes(algorithm) && trusted.startsWith(TRUSTED_PREFIX);
   return isValidShape && verify(null, HASHED_ALGORITHM === algorithm ? digestBytes(data, "blake2b512") : data, publicKey, signed) && verify(null, Buffer.concat([
     signed,
