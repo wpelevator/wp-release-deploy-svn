@@ -12,7 +12,8 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { execute, Logger } from '@wpelevator/wp-release';
+import { Logger, execute } from '@wpelevator/wp-release';
+import { executeInternal } from '@wpelevator/wp-release/internal';
 import { withEnv } from './test-env.ts';
 
 const hasSvn = [ 'svn', 'svnadmin' ].every(
@@ -377,7 +378,7 @@ test(
 		};
 
 		await assert.rejects(
-			execute(
+			executeInternal(
 				'deploy svn',
 				[
 					...args,
@@ -394,7 +395,7 @@ test(
 			( error ) => error === failure,
 			'A single-plugin command should run the supplied SVN runner.'
 		);
-		const configured = await execute(
+		const configured = await executeInternal(
 			'deploy svn',
 			[ ...args, '--release-ref', 'refs/tags/alpha/1.2.0' ],
 			{ cwd, logger, svnRunner }

@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { createSvnRunner } from '@wpelevator/wp-release';
-import type { SvnRunner } from '@wpelevator/wp-release';
+import { createSvnRunner } from '@wpelevator/wp-release/internal';
+import type { SvnRunner } from '@wpelevator/wp-release/internal';
 
 /**
  * Run a command without a shell. Rejects when it fails or doesn't exist.
