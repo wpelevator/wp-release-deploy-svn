@@ -24400,6 +24400,92 @@ function validateDependentsConfig(candidate, configFile, label) {
   }
 }
 
+// ../../js/changesets/dist/versions.js
+var VERSION_PATTERN = /^(?:0|[1-9]\d*)(?:\.(?:0|[1-9]\d*)){1,3}(?:-([0-9A-Za-z.-]+))?$/;
+var PRERELEASE_INPUT_PATTERN = /^([A-Za-z][0-9A-Za-z-]*)(?:\.(0|[1-9]\d*))?$/;
+var SNAPSHOT_ID_PATTERN = /^[A-Za-z][0-9A-Za-z-]*(?:\.(?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*))*$/;
+function isVersion(version) {
+  return VERSION_PATTERN.test(version);
+}
+function isPrerelease(version) {
+  return /^[^-+]+-/.test(version);
+}
+function compareVersions(left, right) {
+  const [leftCore = "", leftPre] = splitPrerelease(left);
+  const [rightCore = "", rightPre] = splitPrerelease(right);
+  const a = leftCore.split(".").map(Number);
+  const b = rightCore.split(".").map(Number);
+  const core = compareParts(a, b);
+  if (core || leftPre === rightPre) {
+    return core;
+  }
+  if (void 0 === leftPre || void 0 === rightPre) {
+    return void 0 === leftPre ? 1 : -1;
+  }
+  return comparePrerelease(leftPre.split("."), rightPre.split("."));
+}
+function compareParts(left, right) {
+  const [a, ...leftRest] = left;
+  const [b, ...rightRest] = right;
+  if (void 0 === a && void 0 === b) {
+    return 0;
+  }
+  return (a ?? 0) - (b ?? 0) || compareParts(leftRest, rightRest);
+}
+function splitPrerelease(version) {
+  const index = version.indexOf("-");
+  return -1 === index ? [version] : [version.slice(0, index), version.slice(index + 1)];
+}
+function comparePrerelease(left, right) {
+  const [a, ...leftRest] = left;
+  const [b, ...rightRest] = right;
+  if (void 0 === a || void 0 === b) {
+    return (void 0 === a ? 0 : 1) - (void 0 === b ? 0 : 1);
+  }
+  const order = compareIdentifier(a, b);
+  return order || comparePrerelease(leftRest, rightRest);
+}
+function compareIdentifier(a, b) {
+  const aNumeric = /^\d+$/.test(a);
+  const bNumeric = /^\d+$/.test(b);
+  if (aNumeric && bNumeric) {
+    return Number(a) - Number(b);
+  }
+  if (aNumeric || bNumeric) {
+    return aNumeric ? -1 : 1;
+  }
+  return Number(a > b) - Number(a < b);
+}
+function getPrereleaseVersion(stable, prerelease, existing) {
+  const match = PRERELEASE_INPUT_PATTERN.exec(prerelease);
+  if (!match) {
+    throw new ValidationError(`Invalid pre-release "${prerelease}"; expected an identifier with an optional number, like rc or rc.1.`);
+  }
+  if (!isVersion(stable) || isPrerelease(stable)) {
+    throw new ValidationError(`Cannot release "${stable}" as a pre-release: expected a stable version.`);
+  }
+  const identifier = match[1] ?? "";
+  const version = match[2] ? `${stable}-${prerelease}` : `${stable}-${identifier}.${getNextPrereleaseNumber(`${stable}-${identifier}.`, existing)}`;
+  if (existing.includes(version)) {
+    throw new ValidationError(`Version ${version} already exists; pass a pre-release without a number to release the next one.`);
+  }
+  return version;
+}
+function getNextPrereleaseNumber(prefix, existing) {
+  const numbers = existing.filter((version) => version.startsWith(prefix)).map((version) => version.slice(prefix.length)).filter((number) => /^\d+$/.test(number)).map(Number);
+  return Math.max(0, ...numbers) + 1;
+}
+function getSnapshotVersion(stable, id, time) {
+  if (!SNAPSHOT_ID_PATTERN.test(id)) {
+    throw new ValidationError(`Invalid snapshot "${id}"; expected SemVer pre-release identifiers that start with a letter, like pr-251.`);
+  }
+  if (!isVersion(stable) || isPrerelease(stable)) {
+    throw new ValidationError(`Cannot release "${stable}" as a snapshot: expected a stable version.`);
+  }
+  const timestamp = time.toISOString().replace(/\D/g, "").slice(0, 14);
+  return `${stable}-${id}.${timestamp}`;
+}
+
 // ../../js/changesets/dist/validate-package-groups.js
 function validatePackageGroups(packages, configFile, label) {
   packages.forEach((group, index) => {
@@ -24436,12 +24522,21 @@ function validateVersionDescriptor(descriptor, location, isTarget, label) {
     "wordpress-theme-header",
     "wordpress-stable-tag",
     "php-constant",
-    "git-tag"
+    "git-tag",
+    "custom"
   ];
   const targetKinds = sourceKinds.filter((kind) => "git-tag" !== kind);
   const kinds = isTarget ? targetKinds : sourceKinds;
   if ("string" !== typeof candidate.kind || !kinds.includes(candidate.kind)) {
     throw new ValidationError(`${label} ${location}.kind is not supported.`);
+  }
+  if ("custom" === candidate.kind) {
+    const functions = isTarget ? ["read", "write"] : ["read"];
+    for (const name of functions) {
+      if ("function" !== typeof candidate[name]) {
+        throw new ValidationError(`${label} ${location}.${name} must be a function.`);
+      }
+    }
   }
   const needsFile = [
     "package-json",
@@ -24459,6 +24554,9 @@ function validateVersionDescriptor(descriptor, location, isTarget, label) {
   }
   if ("git-tag" === candidate.kind && void 0 !== candidate.pattern && "string" !== typeof candidate.pattern) {
     throw new ValidationError(`${label} ${location}.pattern must be a string.`);
+  }
+  if ("git-tag" === candidate.kind && void 0 !== candidate.initialVersion && ("string" !== typeof candidate.initialVersion || !isVersion(candidate.initialVersion))) {
+    throw new ValidationError(`${label} ${location}.initialVersion must be a version, like 0.1.0.`);
   }
   if (void 0 !== candidate.ifPresent && "boolean" !== typeof candidate.ifPresent) {
     throw new ValidationError(`${label} ${location}.ifPresent must be a boolean.`);
@@ -24773,92 +24871,6 @@ function findConstantDefinitions(contents, name) {
   }));
 }
 
-// ../../js/changesets/dist/versions.js
-var VERSION_PATTERN = /^(?:0|[1-9]\d*)(?:\.(?:0|[1-9]\d*)){1,3}(?:-([0-9A-Za-z.-]+))?$/;
-var PRERELEASE_INPUT_PATTERN = /^([A-Za-z][0-9A-Za-z-]*)(?:\.(0|[1-9]\d*))?$/;
-var SNAPSHOT_ID_PATTERN = /^[A-Za-z][0-9A-Za-z-]*(?:\.(?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*))*$/;
-function isVersion(version) {
-  return VERSION_PATTERN.test(version);
-}
-function isPrerelease(version) {
-  return /^[^-+]+-/.test(version);
-}
-function compareVersions(left, right) {
-  const [leftCore = "", leftPre] = splitPrerelease(left);
-  const [rightCore = "", rightPre] = splitPrerelease(right);
-  const a = leftCore.split(".").map(Number);
-  const b = rightCore.split(".").map(Number);
-  const core = compareParts(a, b);
-  if (core || leftPre === rightPre) {
-    return core;
-  }
-  if (void 0 === leftPre || void 0 === rightPre) {
-    return void 0 === leftPre ? 1 : -1;
-  }
-  return comparePrerelease(leftPre.split("."), rightPre.split("."));
-}
-function compareParts(left, right) {
-  const [a, ...leftRest] = left;
-  const [b, ...rightRest] = right;
-  if (void 0 === a && void 0 === b) {
-    return 0;
-  }
-  return (a ?? 0) - (b ?? 0) || compareParts(leftRest, rightRest);
-}
-function splitPrerelease(version) {
-  const index = version.indexOf("-");
-  return -1 === index ? [version] : [version.slice(0, index), version.slice(index + 1)];
-}
-function comparePrerelease(left, right) {
-  const [a, ...leftRest] = left;
-  const [b, ...rightRest] = right;
-  if (void 0 === a || void 0 === b) {
-    return (void 0 === a ? 0 : 1) - (void 0 === b ? 0 : 1);
-  }
-  const order = compareIdentifier(a, b);
-  return order || comparePrerelease(leftRest, rightRest);
-}
-function compareIdentifier(a, b) {
-  const aNumeric = /^\d+$/.test(a);
-  const bNumeric = /^\d+$/.test(b);
-  if (aNumeric && bNumeric) {
-    return Number(a) - Number(b);
-  }
-  if (aNumeric || bNumeric) {
-    return aNumeric ? -1 : 1;
-  }
-  return Number(a > b) - Number(a < b);
-}
-function getPrereleaseVersion(stable, prerelease, existing) {
-  const match = PRERELEASE_INPUT_PATTERN.exec(prerelease);
-  if (!match) {
-    throw new ValidationError(`Invalid pre-release "${prerelease}"; expected an identifier with an optional number, like rc or rc.1.`);
-  }
-  if (!isVersion(stable) || isPrerelease(stable)) {
-    throw new ValidationError(`Cannot release "${stable}" as a pre-release: expected a stable version.`);
-  }
-  const identifier = match[1] ?? "";
-  const version = match[2] ? `${stable}-${prerelease}` : `${stable}-${identifier}.${getNextPrereleaseNumber(`${stable}-${identifier}.`, existing)}`;
-  if (existing.includes(version)) {
-    throw new ValidationError(`Version ${version} already exists; pass a pre-release without a number to release the next one.`);
-  }
-  return version;
-}
-function getNextPrereleaseNumber(prefix, existing) {
-  const numbers = existing.filter((version) => version.startsWith(prefix)).map((version) => version.slice(prefix.length)).filter((number) => /^\d+$/.test(number)).map(Number);
-  return Math.max(0, ...numbers) + 1;
-}
-function getSnapshotVersion(stable, id, time) {
-  if (!SNAPSHOT_ID_PATTERN.test(id)) {
-    throw new ValidationError(`Invalid snapshot "${id}"; expected SemVer pre-release identifiers that start with a letter, like pr-251.`);
-  }
-  if (!isVersion(stable) || isPrerelease(stable)) {
-    throw new ValidationError(`Cannot release "${stable}" as a snapshot: expected a stable version.`);
-  }
-  const timestamp = time.toISOString().replace(/\D/g, "").slice(0, 14);
-  return `${stable}-${id}.${timestamp}`;
-}
-
 // ../../js/changesets/dist/version-files.js
 async function readVersion(repository, directory, descriptor, pkg) {
   if ("package-json" === descriptor.kind || "composer-json" === descriptor.kind) {
@@ -24869,13 +24881,25 @@ async function readVersion(repository, directory, descriptor, pkg) {
     }
     throw new ValidationError(`Missing ${descriptor.file}#${descriptor.field} in ${directory}.`);
   }
+  if ("custom" === descriptor.kind) {
+    const version = await descriptor.read({
+      directory,
+      name: pkg.name,
+      path: pkg.path
+    });
+    if ("string" === typeof version && version.trim()) {
+      return version.trim();
+    }
+    throw new ValidationError(`The custom version reader didn't return a version for package "${pkg.name}".`);
+  }
   if ("git-tag" === descriptor.kind) {
     const pattern = descriptor.pattern ?? DEFAULT_TAG_FORMAT;
     const tags = await repository.listTags(formatTag(pattern, pkg, ""));
     const versions = tags.map((tag) => tag.match(/(?:^|\/|v)(\d+(?:\.\d+){1,3})$/)?.[1]).filter((item) => Boolean(item));
     versions.sort((a, b) => compareVersions(b, a));
-    if (versions[0]) {
-      return versions[0];
+    const version = versions[0] ?? descriptor.initialVersion;
+    if (version) {
+      return version;
     }
     throw new ValidationError(`No git tag matches ${pattern} for ${pkg.path}. A tag must end with a version, like ${formatTag(pattern, pkg, "1.2.3")}, and the tags must exist on the checked-out history. When the release tags are named by a different tagFormat, give the git-tag version source the same pattern, like gitTagVersion( { pattern } ).`);
   }
@@ -24897,7 +24921,18 @@ async function readVersion(repository, directory, descriptor, pkg) {
   }
   return match[1]?.trim() ?? "";
 }
-async function writeVersion(directory, descriptor, version, journal) {
+async function writeVersion(pkg, descriptor, version, journal) {
+  const { directory } = pkg;
+  if ("custom" === descriptor.kind) {
+    await descriptor.write({
+      directory,
+      name: pkg.name,
+      path: pkg.path,
+      version,
+      remember: (file2) => journal.remember(file2)
+    });
+    return;
+  }
   if ("package-json" === descriptor.kind || "composer-json" === descriptor.kind) {
     const file2 = path5.join(directory, descriptor.file);
     const contents2 = await readFile3(file2, "utf8");
@@ -25869,6 +25904,10 @@ function selectTagPackages(packages, names, version) {
   assertKnownPackages(packages, names);
   return names.length ? packages.filter((pkg) => names.includes(pkg.name)) : packages;
 }
+async function isUnreleased(pkg, exists2) {
+  const { from } = pkg.versionConfig;
+  return "git-tag" === from.kind && from.initialVersion === pkg.currentVersion && !exists2 && !await getLatestChangelogVersion(pkg.directory, "");
+}
 async function getTagVersion(pkg, expected) {
   if ("git-tag" !== pkg.versionConfig.from.kind) {
     return pkg.currentVersion;
@@ -25930,25 +25969,28 @@ async function createReleaseTags(repository, context, options2, releaseTitleOpti
     const tag = formatTag(tagFormat, pkg, version);
     const title = await getReleaseTitle(config, pkg, version, tag);
     const exists2 = await repository.tagExists(tag);
-    if (!exists2) {
-      await verifyVersionTargets(repository, pkg, version);
+    const released = void 0 !== options2.version || !await isUnreleased(pkg, exists2);
+    if (released) {
+      if (!exists2) {
+        await verifyVersionTargets(repository, pkg, version);
+      }
+      const previousTag = await getPreviousTag(repository, formatTag(tagFormat, pkg, ""), version);
+      const notes = await getReleaseNotes(repository, context.config, pkg, { version, tag, previousTag }, exists2 ? tag : "HEAD");
+      if (!exists2 && !dryRun) {
+        await repository.createTag(tag);
+      }
+      results.push({
+        package: pkg.name,
+        version,
+        tag,
+        title,
+        ...previousTag ? { previousTag } : {},
+        prerelease: isPrerelease(version),
+        exists: exists2,
+        created: !exists2 && !dryRun,
+        notes
+      });
     }
-    const previousTag = await getPreviousTag(repository, formatTag(tagFormat, pkg, ""), version);
-    const notes = await getReleaseNotes(repository, context.config, pkg, { version, tag, previousTag }, exists2 ? tag : "HEAD");
-    if (!exists2 && !dryRun) {
-      await repository.createTag(tag);
-    }
-    results.push({
-      package: pkg.name,
-      version,
-      tag,
-      title,
-      ...previousTag ? { previousTag } : {},
-      prerelease: isPrerelease(version),
-      exists: exists2,
-      created: !exists2 && !dryRun,
-      notes
-    });
   }
   if (options2.push && !dryRun) {
     for (const item of results.filter((result) => result.created)) {
@@ -26138,7 +26180,7 @@ async function writeRelease(repository, context, plan, release, date, journal) {
     throw new ValidationError(`Unknown package "${release.package.name}".`);
   }
   for (const target of configured.versionConfig.to) {
-    await writeVersion(configured.directory, target, release.nextVersion, journal);
+    await writeVersion(configured, target, release.nextVersion, journal);
   }
   for (const sourceName of release.sources ?? []) {
     const source = plan.releases.find((item) => item.package.name === sourceName);
@@ -26199,7 +26241,8 @@ function wordpressStableTag(options2 = {}) {
 function gitTagVersion(options2 = {}) {
   return {
     kind: "git-tag",
-    ...options2.pattern ? { pattern: options2.pattern } : {}
+    ...options2.pattern ? { pattern: options2.pattern } : {},
+    ...options2.initialVersion ? { initialVersion: options2.initialVersion } : {}
   };
 }
 function phpConstantVersion(options2) {
@@ -26219,6 +26262,9 @@ var VERSION_KINDS = {
 function descriptorId(descriptor) {
   if ("git-tag" === descriptor.kind) {
     return descriptor.pattern ?? "";
+  }
+  if ("custom" === descriptor.kind) {
+    return "";
   }
   return "php-constant" === descriptor.kind ? `${descriptor.file}#${descriptor.constant}` : descriptor.file ?? "";
 }
@@ -26289,7 +26335,7 @@ async function resolveSingleProjectConfig(cwd, options2 = {}, tagFormat, optionN
   if (!versions.length) {
     return void 0;
   }
-  const ids = versions.map((descriptor) => `${descriptor.kind}:${descriptorId(descriptor)}`);
+  const ids = versions.filter((descriptor) => "custom" !== descriptor.kind).map((descriptor) => `${descriptor.kind}:${descriptorId(descriptor)}`);
   if (new Set(ids).size !== ids.length) {
     throw new ValidationError(`A version descriptor was supplied more than once. Pass each ${names.versions} file or constant only once.`);
   }
