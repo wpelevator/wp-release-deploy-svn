@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.7.15 (2026-12-12)
+
+- Bundle wp-release 0.23.2.
+
 ## 0.7.14 (2026-12-06)
 
 - Bundle wp-release 0.23.1.
